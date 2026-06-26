@@ -1060,7 +1060,30 @@ class BrowserWindow(Window):
 
     def _debounce_tick(self, sender, args):
         self._debounce_timer.Stop()
+        if self._search_query:
+            self._auto_expand_for_search()
         self._filter_tree()
+
+    def _auto_expand_for_search(self):
+        """Expand ancestor nodes of all instances matching the current query.
+        Called once per query change - manual collapse during search is preserved."""
+        q            = self._search_query
+        scope        = self._search_scope
+        checked_only = self._show_checked_only
+        for node in self._all_nodes:
+            if node.level != u'instance':
+                continue
+            if checked_only and not node.is_checked:
+                continue
+            if not self._node_matches(node, q, scope):
+                continue
+            parent = node.parent
+            while parent is not None:
+                if id(parent) in self._collapsed:
+                    self._collapsed.discard(id(parent))
+                    if parent._expand_icon is not None:
+                        parent._expand_icon.Text = u'▼'
+                parent = parent.parent
 
     def _filter_tree(self):
         q            = self._search_query
@@ -1101,17 +1124,11 @@ class BrowserWindow(Window):
                 continue
             vis[id(node)] = any(vis.get(id(c), False) for c in node.children)
 
-        # Apply: non-leaf nodes show/hide by vis only (so matched families and
-        # categories are visible even when in _collapsed by default).
-        # Instance nodes additionally respect collapse state: if the user
-        # explicitly collapsed a type, its instances stay hidden during search.
+        # Apply: all nodes respect both vis (matching) and expand/collapse state.
+        # _auto_expand_for_search() has already opened paths of matching results.
         for node in self._all_nodes:
             if node.wpf_item is not None:
-                if node.level == u'instance':
-                    show = (vis.get(id(node), False)
-                            and self._is_ancestor_expanded(node))
-                else:
-                    show = vis.get(id(node), False)
+                show = vis.get(id(node), False) and self._is_ancestor_expanded(node)
                 node.wpf_item.Visibility = (
                     Visibility.Visible if show else Visibility.Collapsed
                 )
@@ -1840,11 +1857,30 @@ class BrowserWindow(Window):
         # Param ComboBox - shown only when field == 'parameter', before Op
         cb_param = ComboBox()
         cb_param.Visibility = Visibility.Collapsed
-        for pn in self._adv_param_cache:
-            it = ComboBoxItem()
-            it.Content = pn
-            it.Tag     = pn
-            cb_param.Items.Add(it)
+        _inst_params = sorted(
+            [pn for pn, k in self._adv_param_cache.items() if k == u'I'],
+            key=lambda s: s.lower()
+        )
+        _type_params = sorted(
+            [pn for pn, k in self._adv_param_cache.items() if k == u'T'],
+            key=lambda s: s.lower()
+        )
+        for _grp_label, _grp_names in (
+            (u'Instance parameters', _inst_params),
+            (u'Type parameters',     _type_params),
+        ):
+            if not _grp_names:
+                continue
+            hdr = ComboBoxItem()
+            hdr.Content    = _grp_label
+            hdr.IsEnabled  = False
+            hdr.FontWeight = FontWeights.Bold
+            cb_param.Items.Add(hdr)
+            for pn in _grp_names:
+                it = ComboBoxItem()
+                it.Content = pn
+                it.Tag     = pn
+                cb_param.Items.Add(it)
         _dock_left(cb_param, 130)
 
         # Operator ComboBox
