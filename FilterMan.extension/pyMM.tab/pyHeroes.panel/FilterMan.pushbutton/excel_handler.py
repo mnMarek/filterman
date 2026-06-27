@@ -220,7 +220,15 @@ def export_to_excel(data_table, adv_columns, filepath):
     adv_columns: list of (header_str, row_key_str) from BrowserWindow._adv_columns
     filepath:    full path including .xlsx extension
     """
-    display_headers = [u'ID'] + [h for h, _ in adv_columns]
+    # Built-in columns keep their display label (Family Name / Type Name) because
+    # they are in skip_set and never used for LookupParameter.
+    # Custom param columns use the raw param name (key) so that import_from_excel
+    # can pass it directly to LookupParameter without stripping any suffix.
+    _BUILTIN_KEYS   = frozenset([u'family_name', u'type_name'])
+    display_headers = [u'ID'] + [
+        h if k in _BUILTIN_KEYS else k
+        for h, k in adv_columns
+    ]
     row_keys        = [u'id'] + [k for _, k in adv_columns]
 
     rows = []
